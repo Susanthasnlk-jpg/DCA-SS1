@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>DCA Calculator — GitHub Pages</title>
+  <!-- React + ReactDOM + Babel for in-browser JSX transpile (no build step) -->
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.development.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <style>
+    /* lightweight styling similar to your canvas layout */
+    body{font-family:Inter, Arial, sans-serif;padding:20px;max-width:1100px;margin:auto;background:#f8fafc}
+    h1{font-size:20px;margin:0 0 8px}
+    .grid{display:grid;grid-template-columns:1fr 360px;gap:16px}
+    .panel{background:white;border:1px solid #e6eef6;padding:14px;border-radius:10px;box-shadow:0 1px 2px rgba(12,17,24,0.04)}
+    label{display:block;font-size:13px;margin-bottom:6px}
+    input, select{width:100%;padding:8px;border-radius:6px;border:1px solid #cbd5e1}
+    button{padding:10px 14px;border-radius:8px;border:none;background:#0ea5a4;color:white;cursor:pointer}
+    .results-inner{padding:12px;border-radius:8px;white-space:pre-wrap;font-family:monospace}
+    .green{background:#e6ffef;color:#064e3b;border:1px solid #bbf7d0}
+    .red{background:#ffeef0;color:#7f1d1d;border:1px solid #fca5a5}
+    .mono{font-family:monospace;font-size:13px}
+    .visual {margin-top:12px}
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+
+  <!-- App code (JSX) -->
+  <script type="text/babel">
+  const { useState, useEffect } = React;
+
+  function DcaCalculator() {
+    const defaults = {
+      direction: 'LONG',
+      coin: '',
+      entry: 26.378,
+      leverage: 10,
+      safetyCount: 3,
+      spacing: 3.5,
+      sl: 1.5,
+      tp: 1,
+      mmr: 0.005,
+      baseSize: 50,
+      safetyStart: 50,
+      volScale: 1.2,
+      feeRate: 0.06,
+      manualLiq: 23.993
+    };
+
+    const [direction,setDirection] = useState(defaults.direction);
+    const [coin,setCoin] = useState(defaults.coin);
+    const [entry,setEntry] = useState(defaults.entry);
+    const [leverage,setLeverage] = useState(defaults.leverage);
+    const [safetyCount,setSafetyCount] = useState(defaults.safetyCount);
+    const [spacing,setSpacing] = useState(defaults.spacing);
+    const [sl,setSl] = useState(defaults.sl);
+    const [tp,setTp] = useState(defaults.tp);
+    const [mmr,setMmr] = useState(defaults.mmr);
+    const [baseSize,setBaseSize] = useState(defaults.baseSize);
+    const [safetyStart,setSafetyStart] = useState(defaults.safetyStart);
+    const [volScale,setVolScale] = useState(defaults.volScale);
+    const [feeRate,setFeeRate] = useState(defaults.feeRate);
+    const [manualLiq,setManualLiq] = useState(defaults.manualLiq);
+
+    const [levels,setLevels] = useState([]);
+    const [outputLines,setOutputLines] = useState(["Click Calculate to see results."]);
+
+    useEffect(() => { computeLevels(); }, []);
+
+    function round8(v){ return Math.round(v*1e8)/1e8; }
+    function fmt5(v){ return (Math.round(v*1e5)/1e5).toFixed(5); }
+
+    function computeLevels(){
+      const entryF = parseFloat(entry);
+      const spacingF = parseFloat(spacing)/100;
+      const slPercent = parseFloat(sl)/100;
+      const tpPercent = parseFloat(tp)/100;
+      const count = parseInt(safetyCount,10);
+      const manualLiqF = parseFloat(manualLiq);
+
+      if(isNaN(entryF) || entryF<=0){ alert('Enter a valid Entry Price'); return; }
+      if(isNaN(spacingF) || spacingF < 0){ alert('Enter a valid Spacing %'); return; }
+      if(isNaN(slPercent) || slPercent < 0){ alert('Enter a valid SL %'); return; }
+      if(isNaN(tpPercent) || tpPercent < 0){ alert('Enter a valid TP %'); return; }
+      if(isNaN(count) || count < 0){ alert('Enter a valid Safety Orders Count'); return; }
+
+      const arr = [];
+      const total = count + 1;
+      arr.push({ orderPrice: round8(entryF) });
+
+      for(let i=1;i<total;i++){
+        const prev = arr[i-1].orderPrice;
+        let next;
+        if(direction.toUpperCase() === 'LONG'){
+          next = round8(prev * (1 - spacingF));
+        } else {
+          next = round8(prev * (1 + spacingF));
+        }
+        arr.push({ orderPrice: next });
+      }
+
+      arr.forEach(lv => {
+        const p = lv.orderPrice;
+        if(direction.toUpperCase() === 'LONG'){
+          lv.slPrice = round8(p * (1 - slPercent));
+          lv.tpPrice = round8(p * (1 + tpPercent));
+        } else {
+          lv.slPrice = round8(p * (1 + slPercent));
+          lv.tpPrice = round8(p * (1 - tpPercent));
+        }
+      });
+
+      setLevels(arr);
+
+      const lines = [];
+      lines.push(`Level 0 TP Price: ${fmt5(arr[0].tpPrice)}`);
+      lines.push(`Level 0 Order Price: ${fmt5(arr[0].orderPrice)}`);
+      for(let i=1;i<arr.length;i++){
+        lines.push(`Level ${i} Order Price: ${fmt5(arr[i].orderPrice)}`);
+      }
+      const lastIndex = arr.length - 1;
+      lines.push(`Level ${lastIndex} SL Price: ${fmt5(arr[lastIndex].slPrice)}`);
+      const level0Liq = (!isNaN(manualLiqF) && manualLiqF>0) ? fmt5(round8(manualLiqF)) : 'N/A';
+      lines.push(`Level 0 Liquidation Price: ${level0Liq}`);
+
+      setOutputLines(lines);
+    }
+
+    function renderSvg(width=260, height=320){
+      if(!levels || levels.length===0) return null;
+      const prices = levels.map(l=>l.orderPrice);
+      const tps = levels.map(l=>l.tpPrice);
+      const sls = levels.map(l=>l.slPrice);
+      const all = prices.concat(tps).concat(sls);
+      const minP = Math.min(...all);
+      const maxP = Math.max(...all);
+      const pad = (maxP - minP) * 0.08 || 1;
+      const top = maxP + pad;
+      const bottom = minP - pad;
+      const mapY = (p) => {
+        const normalized = (p - bottom) / (top - bottom);
+        return height - (normalized * height);
+      };
+      const entryY = mapY(levels[0].orderPrice);
+
+      return (
+        <svg viewBox={\`0 0 \${width} \${height}\`} style={{width:'100%',height:'100%',background:'#fff',borderRadius:8}}>
+          {[0,0.25,0.5,0.75,1].map((t,i)=>{
+            const y = t*height;
+            return <line key={i} x1={0} y1={y} x2={width} y2={y} stroke="#eef2f7" strokeWidth={1} />;
+          })}
+          {Array.from({length:6}).map((_,i)=>{
+            const t = i/5;
+            const price = bottom + (top-bottom)*(1-t);
+            const y = t*height;
+            return <text key={i} x={width-6} y={y-2} fontSize={10} textAnchor="end" fill="#334155">{price.toFixed(4)}</text>;
+          })}
+          {levels.map((lv,i)=>{
+            const y = mapY(lv.orderPrice);
+            return (
+              <g key={i}>
+                <line x1={10} y1={y} x2={width-60} y2={y} stroke={direction==='LONG'? '#10b981' : '#ef4444'} strokeWidth={2} />
+                <rect x={width-54} y={y-8} width={44} height={16} rx={4} fill={direction==='LONG'? '#10b981' : '#ef4444'} opacity={0.12} />
+                <text x={width-32} y={y+4} fontSize={10} textAnchor="middle" fill={direction==='LONG'? '#065f46' : '#7f1d1d'}>L{i}</text>
+                <text x={12} y={y-6} fontSize={11} fill="#0f172a">{lv.orderPrice.toFixed(5)}</text>
+              </g>
+            );
+          })}
+          <g>
+            <line x1={10} y1={mapY(levels[0].tpPrice)} x2={width-60} y2={mapY(levels[0].tpPrice)} stroke="#0ea5a4" strokeDasharray="4 3" strokeWidth={1.5} />
+            <text x={12} y={mapY(levels[0].tpPrice)-6} fontSize={11} fill="#065f46">TP {levels[0].tpPrice.toFixed(5)}</text>
+          </g>
+          <g>
+            <line x1={10} y1={mapY(levels[levels.length-1].slPrice)} x2={width-60} y2={mapY(levels[levels.length-1].slPrice)} stroke="#f97316" strokeDasharray="4 3" strokeWidth={1.5} />
+            <text x={12} y={mapY(levels[levels.length-1].slPrice)-6} fontSize={11} fill="#92400e">SL {levels[levels.length-1].slPrice.toFixed(5)}</text>
+          </g>
+          <g>
+            <circle cx={width-56} cy={entryY} r={6} fill="#0ea5a4" opacity={0.9} />
+            <text x={width-64} y={entryY+4} fontSize={10} textAnchor="end" fill="#052f2f">Entry</text>
+          </g>
+        </svg>
+      );
+    }
+
+    const resultsBgClass = direction.toUpperCase() === 'LONG' ? 'green' : 'red';
+
+    return (
+      <div>
+        <h1>DCA Calculator — GitHub Pages Build</h1>
+        <p style={{marginBottom:12,color:'#334155'}}>Change values and click Calculate. The results panel turns green for Long and red for Short. Visual shows levels.</p>
+        <div className="grid">
+          <div className="panel">
+            <h3>Inputs</h3>
+            <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:10,marginTop:8}}>
+              <div>
+                <label>Direction
+                  <select value={direction} onChange={e=>setDirection(e.target.value)} style={{marginTop:6}}>
+                    <option>LONG</option><option>SHORT</option>
+                  </select>
+                </label>
+                <label>Coin / Pair
+                  <input value={coin} onChange={e=>setCoin(e.target.value)} placeholder="e.g. BTCUSDT" style={{marginTop:6}} />
+                </label>
+                <label>Entry Price
+                  <input type="number" step="0.00000001" value={entry} onChange={e=>setEntry(e.target.value)} style={{marginTop:6}} />
+                </label>
+                <label>Leverage
+                  <input type="number" step="1" value={leverage} onChange={e=>setLeverage(e.target.value)} style={{marginTop:6}} />
+                </label>
+              </div>
+              <div>
+                <label>Safety Orders Count (N)
+                  <input type="number" value={safetyCount} onChange={e=>setSafetyCount(e.target.value)} style={{marginTop:6}} />
+                </label>
+                <label>Spacing % (per level)
+                  <input type="number" step="0.01" value={spacing} onChange={e=>setSpacing(e.target.value)} style={{marginTop:6}} />
+                </label>
+                <label>SL % (per level)
+                  <input type="number" step="0.01" value={sl} onChange={e=>setSl(e.target.value)} style={{marginTop:6}} />
+                </label>
+                <label>TP % (per level)
+                  <input type="number" step="0.01" value={tp} onChange={e=>setTp(e.target.value)} style={{marginTop:6}} />
+                </label>
+              </div>
+            </div>
+            <div style={{marginTop:10,display:'flex',gap:8}}>
+              <button onClick={computeLevels}>Calculate</button>
+              <button onClick={()=>{
+                setDirection(defaults.direction); setCoin(defaults.coin); setEntry(defaults.entry);
+                setLeverage(defaults.leverage); setSafetyCount(defaults.safetyCount); setSpacing(defaults.spacing);
+                setSl(defaults.sl); setTp(defaults.tp); setMmr(defaults.mmr); setBaseSize(defaults.baseSize);
+                setSafetyStart(defaults.safetyStart); setVolScale(defaults.volScale); setFeeRate(defaults.feeRate);
+                setManualLiq(defaults.manualLiq);
+              }}>Reset</button>
+            </div>
+
+            <div style={{marginTop:12}} className={resultsBgClass + " panel"}>
+              <h4>Results (Level prices)</h4>
+              <div className="results-inner mono" style={{background:'transparent'}}>
+                {outputLines.map((ln,i)=>(<div key={i} style={{paddingBottom:8}}>{ln}</div>))}
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <div className="panel">
+              <h4>Quick defaults</h4>
+              <ul style={{fontSize:13,color:'#334155'}}>
+                <li>Entry Price: <strong>{defaults.entry}</strong></li>
+                <li>Spacing %: <strong>{defaults.spacing}%</strong></li>
+                <li>SL %: <strong>{defaults.sl}%</strong></li>
+                <li>TP %: <strong>{defaults.tp}%</strong></li>
+                <li>Base Order Size: <strong>{defaults.baseSize} USDT</strong></li>
+              </ul>
+            </div>
+
+            <div className="panel visual">
+              <h4>Visual</h4>
+              <div style={{width:'100%',height:320}}>
+                {renderSvg(260,320)}
+              </div>
+              <p style={{fontSize:12,color:'#64748b'}}>Shows order price levels, entry marker, TP (dashed) and SL (dashed).</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  ReactDOM.createRoot(document.getElementById('root')).render(<DcaCalculator />);
+  </script>
+</body>
+</html>
